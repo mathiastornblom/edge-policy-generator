@@ -64,18 +64,28 @@ func newHTTPClient(timeout time.Duration) *http.Client {
 	tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	tr.TLSHandshakeTimeout = 10 * time.Second
 	tr.ResponseHeaderTimeout = 20 * time.Second
-	return &http.Client{Timeout: timeout, Transport: tr}
+	c := &http.Client{Timeout: timeout, Transport: tr}
+	if newHTTPClientHook != nil {
+		newHTTPClientHook(c)
+	}
+	return c
 }
 
-// friendlyError explains a download error in plain language.
-func friendlyError(err error) string {
+// newHTTPClientHook lets tests change the HTTP clients, for example to trust a test server.
+var newHTTPClientHook func(*http.Client)
+
+// friendlyError explains a policy templates download error in plain language.
+func friendlyError(err error) string { return friendlyErrorFor(templatesURL, err) }
+
+// friendlyErrorFor explains an error downloading from rawURL in plain language.
+func friendlyErrorFor(rawURL string, err error) string {
 	host := "the download server"
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		if u, e := url.Parse(ue.URL); e == nil && u.Host != "" {
 			host = u.Host
 		}
-	} else if u, e := url.Parse(templatesURL); e == nil && u.Host != "" {
+	} else if u, e := url.Parse(rawURL); e == nil && u.Host != "" {
 		host = u.Host
 	}
 	var dnsErr *net.DNSError
@@ -109,8 +119,10 @@ func friendlyError(err error) string {
 		return fmt.Sprintf("The connection to %s timed out. A firewall may be silently blocking it, or the network is very slow.", host)
 	case errors.Is(err, errChecksum):
 		return "The downloaded policy templates did not match Microsoft's checksum. A proxy may have changed the file."
-	case errors.Is(err, errParse):
+	case errors.Is(err, errParse) && rawURL == templatesURL:
 		return "The policy templates were downloaded but could not be read. Their format may have changed."
+	case errors.Is(err, errParse):
+		return "The file was downloaded but could not be read. Its format may have changed."
 	}
 	return fmt.Sprintf("The download from %s failed.", host)
 }

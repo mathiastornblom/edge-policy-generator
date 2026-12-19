@@ -31,6 +31,16 @@ jobs:
           go run . -refresh-builtin templates
           cat templates/VERSION
 
+      # Keeps the copy in the repository when the community repository can't be reached.
+      # The tests then check every bundled template against the policy list.
+      - name: Bundle the newest community templates as the offline copy
+        run: |
+          if curl -fsSL -o /tmp/community.json https://raw.githubusercontent.com/mathiastornblom/browser-policy-templates/main/edge/index.json; then
+            cp /tmp/community.json community/edge.json
+          else
+            echo "::warning::Could not download the community templates; using the copy in the repository."
+          fi
+
       - name: Test
         run: go vet ./... && go test ./...
 

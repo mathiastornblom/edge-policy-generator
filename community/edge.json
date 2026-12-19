@@ -1,0 +1,334 @@
+{
+  "schema": 1,
+  "browser": "edge",
+  "templates": [
+    {
+      "id": "block-device-access",
+      "name": "Block device access from websites",
+      "description": "Websites can't ask for USB, HID, serial or Bluetooth devices, motion sensors, your location, local files and folders, the clipboard, or installed fonts. Good for thin clients and shared devices where no web app needs local hardware.",
+      "tags": [
+        "security",
+        "privacy",
+        "thin client",
+        "hardware"
+      ],
+      "author": "mathiastornblom",
+      "policies": {
+        "DefaultClipboardSetting": 2,
+        "DefaultFileSystemReadGuardSetting": 2,
+        "DefaultFileSystemWriteGuardSetting": 2,
+        "DefaultGeolocationSetting": 2,
+        "DefaultLocalFontsSetting": 2,
+        "DefaultSensorsSetting": 2,
+        "DefaultSerialGuardSetting": 2,
+        "DefaultWebBluetoothGuardSetting": 2,
+        "DefaultWebHidGuardSetting": 2,
+        "DefaultWebUsbGuardSetting": 2
+      }
+    },
+    {
+      "id": "company-search-engine",
+      "name": "Company search engine",
+      "description": "Makes your own search service the default search engine in the address bar. Put your search address in DefaultSearchProviderSearchURL, with {searchTerms} where the search words go.",
+      "tags": [
+        "search",
+        "intranet"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "DefaultSearchProviderName",
+        "DefaultSearchProviderSearchURL",
+        "DefaultSearchProviderKeyword"
+      ],
+      "notes": "Microsoft's description says some search settings only work on Windows devices joined to a domain or managed by MDM. That check is for Windows; on Linux, Edge reads the policy file in the managed folder.",
+      "policies": {
+        "DefaultSearchProviderEnabled": true,
+        "DefaultSearchProviderKeyword": "search",
+        "DefaultSearchProviderName": "Company search",
+        "DefaultSearchProviderSearchURL": "https://search.example.com/?q={searchTerms}"
+      }
+    },
+    {
+      "id": "company-start-page",
+      "name": "Company start page and favorites",
+      "description": "Opens your intranet at start and on the Home button, and puts a managed favorites folder with company links on the favorites bar. Users keep their own favorites next to it. Change the example addresses before you use it.",
+      "tags": [
+        "start page",
+        "favorites",
+        "bookmarks",
+        "intranet"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "HomepageLocation",
+        "RestoreOnStartupURLs",
+        "ManagedFavorites"
+      ],
+      "notes": "On eLux: an eLux application also opens its own start address from Scout, next to these pages.",
+      "policies": {
+        "FavoritesBarEnabled": true,
+        "HomepageIsNewTabPage": false,
+        "HomepageLocation": "https://intranet.example.com/",
+        "ManagedFavorites": [
+          {
+            "toplevel_name": "Company"
+          },
+          {
+            "name": "Intranet",
+            "url": "https://intranet.example.com/"
+          },
+          {
+            "name": "Help desk",
+            "url": "https://helpdesk.example.com/"
+          },
+          {
+            "name": "Time reporting",
+            "url": "https://time.example.com/"
+          }
+        ],
+        "RestoreOnStartup": 4,
+        "RestoreOnStartupURLs": [
+          "https://intranet.example.com/"
+        ],
+        "ShowHomeButton": true
+      }
+    },
+    {
+      "id": "kiosk-single-web-app",
+      "name": "Kiosk: one web app",
+      "description": "Opens one web address at start and on the Home button, and keeps users from wandering off: no InPrivate windows, guest mode or extra profiles, no developer tools, no downloads, no editing favorites, and no local files. Change the example address before you use it.",
+      "tags": [
+        "kiosk",
+        "thin client",
+        "web app"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "HomepageLocation",
+        "RestoreOnStartupURLs",
+        "URLBlocklist"
+      ],
+      "notes": "On eLux: an eLux application also opens its own start address from Scout, next to these pages, so put the kiosk address there too. eLux tries to block file:// with an old policy name (URLBlacklist) that current Edge no longer lists, so keep URLBlocklist in this template.",
+      "policies": {
+        "BrowserAddProfileEnabled": false,
+        "BrowserGuestModeEnabled": false,
+        "DeveloperToolsAvailability": 2,
+        "DownloadRestrictions": 3,
+        "EditFavoritesEnabled": false,
+        "HomepageIsNewTabPage": false,
+        "HomepageLocation": "https://intranet.example.com/",
+        "InPrivateModeAvailability": 1,
+        "PasswordManagerEnabled": false,
+        "RestoreOnStartup": 4,
+        "RestoreOnStartupURLs": [
+          "https://intranet.example.com/"
+        ],
+        "ShowHomeButton": true,
+        "TaskManagerEndProcessEnabled": false,
+        "URLBlocklist": [
+          "file://*"
+        ]
+      }
+    },
+    {
+      "id": "no-sign-in-sync-or-extras",
+      "name": "Microsoft Edge: no sign-in, sync, Copilot or extras",
+      "description": "A plain browser without the Microsoft extras: no browser sign-in or sync, no sidebar, no Copilot suggestions in the address bar or chat on the new tab page, no AI writing help, AI themes or local AI model, and no shopping, Rewards, Drop, Workspaces, news feed or feature tips.",
+      "tags": [
+        "Copilot",
+        "AI",
+        "sign-in",
+        "sync",
+        "privacy",
+        "thin client"
+      ],
+      "author": "mathiastornblom",
+      "notes": "The Copilot button in the toolbar can only be hidden by policy for work profiles signed in with Microsoft Entra ID (Microsoft365CopilotChatIconEnabled), so it isn't in this template. With sign-in off, users can hide it themselves in Settings.",
+      "policies": {
+        "AIGenThemesEnabled": false,
+        "BrowserSignin": 0,
+        "ComposeInlineEnabled": false,
+        "CopilotAddressBarSuggestionsEnabled": false,
+        "EdgeEDropEnabled": false,
+        "EdgeShoppingAssistantEnabled": false,
+        "EdgeWorkspacesEnabled": false,
+        "GenAILocalFoundationalModelSettings": 1,
+        "HubsSidebarEnabled": false,
+        "MicrosoftEdgeInsiderPromotionEnabled": false,
+        "NewTabPageBingChatEnabled": false,
+        "NewTabPageContentEnabled": false,
+        "ShowMicrosoftRewards": false,
+        "ShowRecommendationsEnabled": false,
+        "SyncDisabled": true
+      }
+    },
+    {
+      "id": "privacy-less-data",
+      "name": "Privacy: send less data",
+      "description": "Turns off features that send typing, browsing or usage data to Microsoft or other services: diagnostic data, personalised ads and news, search suggestions, the web service for navigation errors, network prediction, cloud spelling and grammar checks, shopping and payment lookups, and feedback. Blocks third-party cookies, with balanced tracking prevention.",
+      "tags": [
+        "privacy",
+        "GDPR"
+      ],
+      "author": "mathiastornblom",
+      "policies": {
+        "AlternateErrorPagesEnabled": false,
+        "BlockThirdPartyCookies": true,
+        "DiagnosticData": 0,
+        "EdgeShoppingAssistantEnabled": false,
+        "ExperimentationAndConfigurationServiceControl": 1,
+        "MicrosoftEditorProofingEnabled": false,
+        "NetworkPredictionOptions": 2,
+        "PaymentMethodQueryEnabled": false,
+        "PersonalizationReportingEnabled": false,
+        "ResolveNavigationErrorsUseWebService": false,
+        "SearchSuggestEnabled": false,
+        "TrackingPrevention": 2,
+        "UserFeedbackAllowed": false
+      }
+    },
+    {
+      "id": "proxy-pac-file",
+      "name": "Proxy from a PAC file",
+      "description": "Uses your proxy auto-configuration (PAC) script for every connection, and users can't change the proxy. Put the address of your own PAC file in ProxySettings. For a fixed proxy server instead, edit ProxySettings and choose fixed_servers.",
+      "tags": [
+        "proxy",
+        "network"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "ProxySettings"
+      ],
+      "notes": "On eLux: eLux sets the proxy from each application's settings in Scout with the older ProxyMode, ProxyServer and ProxyPacUrl policies. ProxySettings replaces all of them, whatever the file name, so with this template the proxy settings in Scout no longer apply to Edge.",
+      "policies": {
+        "ProxySettings": {
+          "ProxyMode": "pac_script",
+          "ProxyPacUrl": "https://proxy.example.com/proxy.pac"
+        }
+      }
+    },
+    {
+      "id": "security-baseline",
+      "name": "Security baseline",
+      "description": "Blocks dangerous downloads and pop-ups, upgrades plain HTTP to HTTPS, keeps every site in its own process, warns about look-alike addresses, doesn't let users click through certificate errors, turns off remote debugging, and blocks all extensions. Add the extensions you need to ExtensionInstallAllowlist, or change the blocklist.",
+      "tags": [
+        "security",
+        "hardening",
+        "baseline"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "ExtensionInstallBlocklist"
+      ],
+      "notes": "On eLux: eLux already blocks all extensions itself (ExtensionInstallBlocklist [\"*\"] in unicon_default_settings.json), so that line changes nothing there. Allowed extensions go in ExtensionInstallAllowlist.",
+      "policies": {
+        "BlockExternalExtensions": true,
+        "DefaultPopupsSetting": 2,
+        "DownloadRestrictions": 1,
+        "ExtensionInstallBlocklist": [
+          "*"
+        ],
+        "HttpsUpgradesEnabled": true,
+        "RemoteDebuggingAllowed": false,
+        "SSLErrorOverrideAllowed": false,
+        "SitePerProcess": true,
+        "TyposquattingCheckerEnabled": true
+      }
+    },
+    {
+      "id": "shared-pc-no-traces",
+      "name": "Shared PC: nothing left behind",
+      "description": "For devices that many people use in turn. Every session starts with a fresh profile that is deleted when the browser closes, browsing data is cleared on exit, and the browser never offers to store passwords. No sign-in, sync, extra profiles or guest mode.",
+      "tags": [
+        "shared device",
+        "privacy",
+        "thin client"
+      ],
+      "author": "mathiastornblom",
+      "policies": {
+        "BrowserAddProfileEnabled": false,
+        "BrowserGuestModeEnabled": false,
+        "BrowserSignin": 0,
+        "ClearBrowsingDataOnExit": true,
+        "ForceEphemeralProfiles": true,
+        "ImportAutofillFormData": false,
+        "ImportSavedPasswords": false,
+        "PasswordManagerEnabled": false,
+        "SyncDisabled": true
+      }
+    },
+    {
+      "id": "single-sign-on-kerberos",
+      "name": "Single sign-on with Kerberos",
+      "description": "Signs users in to intranet sites automatically with their Kerberos (Negotiate) or NTLM ticket instead of a password prompt, for the servers you list. Basic authentication over plain HTTP is not offered. Put your own domain in AuthServerAllowlist.",
+      "tags": [
+        "single sign-on",
+        "Kerberos",
+        "authentication",
+        "intranet"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "AuthServerAllowlist"
+      ],
+      "notes": "On eLux: each time an eLux application starts Edge, eLux sets AuthServerAllowlist itself, usually to an empty value, and with the default file name eLux's value wins. To use this list, give the policy file a name that sorts after eLux's files, such as zz-edge-policies.json. AuthSchemes applies either way.",
+      "policies": {
+        "AuthSchemes": "ntlm,negotiate",
+        "AuthServerAllowlist": "*.example.com"
+      }
+    },
+    {
+      "id": "thin-client-baseline",
+      "name": "Thin client baseline",
+      "description": "A calm starting point for shared thin clients: no first-run welcome, default-browser prompt or import from other browsers, no saved or imported passwords, no extra profiles or guest mode, no feature tips, and no diagnostic data sent to Microsoft.",
+      "tags": [
+        "thin client",
+        "UniconOS",
+        "baseline"
+      ],
+      "author": "mathiastornblom",
+      "policies": {
+        "AutoImportAtFirstRun": 4,
+        "BrowserAddProfileEnabled": false,
+        "BrowserGuestModeEnabled": false,
+        "DefaultBrowserSettingEnabled": false,
+        "DiagnosticData": 0,
+        "HideFirstRunExperience": true,
+        "ImportAutofillFormData": false,
+        "ImportSavedPasswords": false,
+        "PasswordManagerEnabled": false,
+        "ShowRecommendationsEnabled": false
+      },
+      "recommended": {
+        "ShowHomeButton": true
+      }
+    },
+    {
+      "id": "video-meetings",
+      "name": "Video meetings: camera, microphone and screen sharing",
+      "description": "Lets your meeting service use the camera and microphone without asking every time, and allows screen sharing. Other sites still have to ask. Replace the example meeting address with the services you use.",
+      "tags": [
+        "video calls",
+        "webcam",
+        "microphone",
+        "thin client"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "AudioCaptureAllowedUrls",
+        "VideoCaptureAllowedUrls"
+      ],
+      "policies": {
+        "AudioCaptureAllowed": true,
+        "AudioCaptureAllowedUrls": [
+          "https://meet.example.com"
+        ],
+        "ScreenCaptureAllowed": true,
+        "VideoCaptureAllowed": true,
+        "VideoCaptureAllowedUrls": [
+          "https://meet.example.com"
+        ]
+      }
+    }
+  ]
+}
