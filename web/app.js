@@ -8,11 +8,8 @@ const PLATFORMS = { linux: "Linux", windows: "Windows", mac: "macOS", all: "All 
 const BROWSER = "Microsoft Edge";
 // Where the policy files go, per target. The folders can be changed in the summary.
 const TARGETS = {
-  // On UniconOS / eLux every policy file goes to one managed folder. Unicon's
-  // public documentation names /setup/chromium/managed/ for Chromium but no
-  // folder for Microsoft Edge yet, so this default follows the same pattern
-  // and must be checked on a device (edge://policy).
-  unicon: { label: "UniconOS / eLux", managed: "/setup/edge/managed/", recommended: "/setup/edge/managed/", managedOnly: true, unverified: true },
+  // On UniconOS / eLux every Microsoft Edge policy file goes to one managed folder.
+  unicon: { label: "UniconOS / eLux", managed: "/setup/microsoft-edge/managed/", recommended: "/setup/microsoft-edge/managed/", managedOnly: true },
   // Microsoft Edge's own .deb and .rpm packages.
   linux: { label: "Other Linux", managed: "/etc/opt/edge/policies/managed/", recommended: "/etc/opt/edge/policies/recommended/" },
 };
@@ -663,7 +660,6 @@ function renderSummary() {
   let note = t.managedOnly
     ? `Upload every file to ${t.managed} on the devices with Scout (Files configured for transfer). You can upload one file or several; they all go in the same folder.`
     : `${BROWSER} reads mandatory settings from the managed folder and recommended settings from the recommended folder. These are the folders of Microsoft's .deb and .rpm packages.`;
-  if (t.unverified && !t.edited) note += ` Check the folder: Unicon's public documentation does not name a folder for ${BROWSER} yet. ${t.managed} follows the pattern of /setup/chromium/managed/. Confirm on a device with edge://policy, and change the folder above if your devices use another one.`;
   $("targetNote").textContent = note;
 
   const msgs = [];

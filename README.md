@@ -4,7 +4,7 @@ A small, single-file program for Windows, macOS and Linux that helps administrat
 
 Every time it starts, it downloads Microsoft's official Edge policy templates and reads the policy list inside, so new policies show up without updating the program. A copy of the policy list is built in, so it also works offline.
 
-The output is Linux managed-policy JSON, ready for **UniconOS / Unicon eLux** or for a standard Linux install of Microsoft Edge (`/etc/opt/edge/policies/…`).
+The output is Linux managed-policy JSON, ready for **UniconOS / Unicon eLux** (`/setup/microsoft-edge/managed/`) or for a standard Linux install of Microsoft Edge (`/etc/opt/edge/policies/…`).
 
 ## Download
 
@@ -111,13 +111,13 @@ So the **Linux** platform in this program uses each policy's macOS support data,
 
 ## Deploy to UniconOS (Unicon eLux)
 
-Unicon's public documentation names `/setup/chromium/managed/` for Chromium policies, but at the time of writing it does not name a folder for **Microsoft Edge**. The program defaults to **`/setup/edge/managed/`**, which follows the same pattern. **Check this on one device before rolling it out**: copy a small test file, restart the device, and open `edge://policy`. If your devices read Edge policies from another folder, type that folder in the summary; the program remembers it.
+On UniconOS, every Microsoft Edge policy file goes to **`/setup/microsoft-edge/managed/`** (this is the program's default; you can type another folder in the summary, and the program remembers it). You can upload one file with all settings, or several files (for example one per topic); they all go in the same folder, and Edge combines them. Settings in this folder are applied as mandatory, so users can't change them.
 
 1. In the Scout Console, open **Advanced device configuration → Files** (*Files configured for transfer*) for the devices.
-2. Add each downloaded `.json` file as a source, with a destination in the Edge policy folder, for example `/setup/edge/managed/edge-policies.json`.
+2. Add each downloaded `.json` file as a source, with a destination in `/setup/microsoft-edge/managed/`, for example `/setup/microsoft-edge/managed/edge-policies.json`.
 3. Restart the devices. Open `edge://policy` in Microsoft Edge to check the active policies.
 
-You can upload one file with all settings, or several files (for example one per topic); they all go in the same folder, and Edge combines them. Don't put the same policy in two files with different values: the browser does not say which one wins.
+Don't put the same policy in two files with different values: the browser does not say which one wins.
 
 ## Other Linux systems
 
