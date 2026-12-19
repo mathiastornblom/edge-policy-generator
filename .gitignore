@@ -1,0 +1,4 @@
+/dist/
+/edge-policy-generator
+*.exe
+.DS_Store
