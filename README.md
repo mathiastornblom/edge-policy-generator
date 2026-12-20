@@ -44,7 +44,7 @@ chmod +x edge-policy-generator-*-linux-*
 ./edge-policy-generator-*-linux-*
 ```
 
-The program starts a small web server on your own computer (`http://127.0.0.1:8767`) and opens it in your browser. Nothing is sent anywhere; the only downloads are the policy templates and the community templates list. To quit, press **Ctrl+C** in the terminal window (or close that window); closing the browser tab leaves the program running.
+The program starts a small web server on your own computer (`http://127.0.0.1:8767`) and opens it in your browser. Your settings are never sent anywhere; the program only downloads the policy templates and the community templates list, and asks GitHub whether a [newer version](#new-versions) is out. To quit, press **Ctrl+C** in the terminal window (or close that window); closing the browser tab leaves the program running.
 
 ### Policy templates download
 
@@ -166,6 +166,10 @@ Choose *Other Linux* as the target in the summary, and *Separate files* if you u
 
 Open `edge://policy` to confirm the browser loaded your file.
 
+## New versions
+
+When the program starts, it asks GitHub (`api.github.com`) once whether a newer release is out. If there is one, a banner at the top names the new version and links to its download page. **What's new** opens the release notes of every release since the one you run, so you can see which features and fixes you would get. **✕** hides the banner until an even newer version comes out. The check is skipped with `-offline` or `-no-update-check`, and if GitHub can't be reached the program says nothing and works as usual.
+
 ## Command-line options
 
 ```
@@ -179,6 +183,9 @@ Open `edge://policy` to confirm the browser loaded your file.
                          of browser-policy-templates), for example a fork
 -sources-url string      where to download the list of other template repositories from
                          (default: sources.json of browser-policy-templates)
+-no-update-check         do not ask GitHub whether a newer version of this program is out
+-releases-url string     where to ask for the list of releases of this program (default: this
+                         repository's GitHub releases API)
 -refresh-builtin dir     download the newest templates into dir (for example templates) and exit
 -version                 print the version and exit
 ```
