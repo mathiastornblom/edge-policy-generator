@@ -40,11 +40,13 @@ func jsonMarshal(v any) ([]byte, error) {
 func main() {
 	addr := flag.String("addr", defaultAddr, "address to listen on (port 0 picks a free port)")
 	noBrowser := flag.Bool("no-browser", false, "do not open a web browser automatically")
-	offline := flag.Bool("offline", false, "do not download the policy templates; use the copy built into this program")
+	offline := flag.Bool("offline", false, "do not download the policy templates or community templates; use the copies built into this program")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	noUpdateCheck := flag.Bool("no-update-check", false, "do not ask GitHub whether a newer version of this program is out")
 	refresh := flag.String("refresh-builtin", "", "download the newest policy templates into this folder (for example templates) and exit")
 	flag.StringVar(&templatesURL, "templates-url", defaultReleasesURL, "Edge releases list, or a direct link to a MicrosoftEdgePolicyTemplates .cab or .zip")
+	flag.StringVar(&communityURL, "community-url", defaultCommunityURL, "where to download the community templates index from")
+	flag.StringVar(&sourcesURL, "sources-url", defaultSourcesURL, "where to download the list of other template repositories from")
 	flag.StringVar(&releasesURL, "releases-url", defaultAppReleasesURL, "where to ask for the list of releases of this program")
 	flag.Parse()
 
@@ -60,6 +62,7 @@ func main() {
 	}
 
 	cache := &templatesCache{}
+	community := &communityCache{}
 	updates := &updateChecker{}
 	updateSkip := ""
 	switch {
@@ -101,6 +104,22 @@ func main() {
 		s.Offline = s.Offline || *offline
 		json.NewEncoder(w).Encode(s)
 	})
+	mux.HandleFunc("/api/community-templates", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		res, err := community.get(*offline, q.Get("refresh") == "1", q["extra"]...)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		data, err := jsonMarshal(res)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(data)
+	})
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"version": version, "offline": *offline})
@@ -130,6 +149,7 @@ func main() {
 
 	// Start downloading the templates now, so the page has them sooner.
 	go cache.get(*offline, false)
+	go community.get(*offline, false)
 	go updates.get(version, updateSkip)
 
 	fmt.Printf("Edge for Linux Policy Generator %s\n", version)

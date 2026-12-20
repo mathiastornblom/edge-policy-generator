@@ -4,6 +4,8 @@
 const $ = (id) => document.getElementById(id);
 const DOCS = "https://learn.microsoft.com/deployedge/microsoft-edge-policies/";
 const STORE = "epg-state-v1";
+const TOUR_KEY = "epg-tour-v1"; // set once the guided tour was shown
+const SOURCES_KEY = "epg-template-sources"; // template repositories added in the page
 const UPDATE_KEY = "epg-update-dismissed"; // newest release tag the user closed the banner for
 const PLATFORMS = { linux: "Linux", windows: "Windows", mac: "macOS", all: "All platforms" };
 const BROWSER = "Microsoft Edge";
@@ -15,6 +17,7 @@ const TARGETS = {
   linux: { label: "Other Linux", managed: "/etc/opt/edge/policies/managed/", recommended: "/etc/opt/edge/policies/recommended/" },
 };
 let templates = null;
+let elux = null; // what eLux puts in the Edge managed folder itself (web/elux.json)
 let currentMajor = 0;
 let ready = false; // set once saved selections are restored, so startup doesn't overwrite them
 let uid = 0;
@@ -82,6 +85,7 @@ function typeLabel(def) {
   if (def.enum && def.type === "integer") return "Integer, choice";
   if (def.enum && def.type === "string") return "String, choice";
   if (def.enum && def.type === "list") return "List, choice";
+  if (takesList(def)) return "List (JSON)";
   return TYPE_LABEL[def.type];
 }
 
@@ -92,9 +96,15 @@ function checkValue(def, v) {
     case "integer": return Number.isInteger(v) ? "" : "must be a whole number";
     case "string": return typeof v === "string" ? "" : "must be a text value";
     case "list": return Array.isArray(v) && v.every((x) => typeof x === "string") ? "" : "must be a list of strings";
-    default: return v && typeof v === "object" ? "" : "must be JSON (an object or a list)";
+    default:
+      // Some dictionary policies, such as ManagedBookmarks, take a JSON list.
+      if (takesList(def)) return Array.isArray(v) ? "" : "must be a JSON list";
+      return v && typeof v === "object" && !Array.isArray(v) ? "" : "must be a JSON object";
   }
 }
+
+// takesList: a dictionary policy whose value is a JSON list (the templates' example is one).
+const takesList = (def) => (def.type === "dict" || def.type === "external") && Array.isArray(def.example);
 
 function summarize(p) {
   if (!p.enabled) return { text: "Not configured", title: "" };
@@ -105,8 +115,7 @@ function summarize(p) {
   else if (choice) text = `${choice.caption} (${JSON.stringify(v)})`;
   else if (typeof v === "string") text = v === "" ? "(empty)" : v;
   else if (typeof v === "number") text = String(v);
-  else if (Array.isArray(v) && v.every((x) => typeof x === "string")) text = v.join(", ") || "(empty list)";
-  else if (Array.isArray(v)) text = `${v.length} item(s)`;
+  else if (Array.isArray(v)) text = v.every((x) => typeof x !== "object") ? v.join(", ") || "(empty list)" : `${v.length} entries`;
   else if (v && typeof v === "object") text = Object.keys(v).join(", ") || "(empty)";
   else text = JSON.stringify(v);
   return { text, title: JSON.stringify(v, null, 2) };
@@ -121,7 +130,7 @@ function buildForm(def, value) {
   if (def.type === "integer") return numberField(value);
   if (def.type === "string") return textField(value, def.example);
   if (def.type === "list") return def.enum ? multiField(def.enum, value) : listField(value, def.example);
-  return jsonField(value, def.example);
+  return jsonField(value, def.example, takesList(def));
 }
 
 function boolField(value) {
@@ -205,12 +214,12 @@ function multiField(choices, value) {
   return { el: box, get: () => choices.filter((_, i) => boxes[i].checked).map((c) => c.value) };
 }
 
-function jsonField(value, example) {
+function jsonField(value, example, list) {
   const ta = el("textarea");
-  ta.value = JSON.stringify(value ?? {}, null, 2);
-  const kind = Array.isArray(value) ? "JSON list [ … ]" : "JSON object { … }";
+  ta.value = JSON.stringify(value ?? (list ? [] : {}), null, 2);
   ta.rows = Math.min(24, Math.max(6, ta.value.split("\n").length + 1));
   const box = el("div");
+  const kind = list ? "JSON list" : "JSON object";
   const hint = example ? `${kind}. Prefilled with the example from the policy templates; edit it to fit.` : `${kind}.`;
   box.append(ta, el("p", "hint", hint));
   return {
@@ -218,7 +227,8 @@ function jsonField(value, example) {
     get: (errors) => {
       try {
         const v = JSON.parse(ta.value);
-        if (!v || typeof v !== "object") throw new Error("the value must be a JSON object { … } or list [ … ]");
+        if (list && !Array.isArray(v)) throw new Error("the value must be a JSON list [ … ]");
+        if (!list && (!v || typeof v !== "object" || Array.isArray(v))) throw new Error("the value must be a JSON object { … }");
         ta.classList.remove("invalid");
         return v;
       } catch (e) {
@@ -268,7 +278,12 @@ function buildRow(p) {
     t.title = "This policy no longer works in current versions of Microsoft Edge";
     tdN.append(t);
   }
-  tdN.append(el("span", "caption", p.def.caption));
+  const review = el("span", "tag review", "check value");
+  review.title = "This value came from a template as an example. Edit it to fit your environment.";
+  review.hidden = true;
+  const eluxTag = el("span", "tag elux", "eLux");
+  eluxTag.hidden = true;
+  tdN.append(review, eluxTag, el("span", "caption", p.def.caption));
   const lock = el("span", "lock");
   lock.innerHTML = LOCK_SVG;
   lock.hidden = true;
@@ -293,7 +308,7 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, lock, nameCell: tdN, dt, valueCell: tdV, levelCell: tdL, actions: tdA, quick });
+  Object.assign(p, { tr, detail, cb, lock, reviewTag: review, eluxTag, nameCell: tdN, dt, valueCell: tdV, levelCell: tdL, actions: tdA, quick });
   tr.addEventListener("mouseenter", (e) => showLockTip(p, e));
   tr.addEventListener("mousemove", moveLockTip);
   tr.addEventListener("mouseleave", hideLockTip);
@@ -315,6 +330,7 @@ function buildRow(p) {
   quick.addEventListener("click", () => {
     // Boolean policies flip between Enabled and Disabled in one click.
     p.value = p.value !== true;
+    p.review = false;
     changed();
   });
 }
@@ -337,6 +353,9 @@ function fillDescription(box, p, short) {
       box.append(el("p", null, para));
     }
   }
+  const ex = eluxSets(p.name);
+  if (ex.length) box.append(el("p", "msg info", "eLux sets this itself: " + ex.map(eluxLine).join("; ") + ". Of two files that set it, Edge uses the one whose name sorts last."));
+  if (elux && onUnicon() && elux.related[p.name]) box.append(el("p", "msg info", elux.related[p.name]));
   const hits = lockHits(p);
   if (hits.length) box.append(el("p", "msg warn", lockMessage(hits)));
   else if (def.locks) box.append(el("p", "muted", "Has no effect when: " + def.locks.map(lockCondition).join(" · ")));
@@ -358,6 +377,10 @@ function fillDescription(box, p, short) {
 function refreshRow(p) {
   p.cb.checked = p.enabled;
   p.tr.classList.toggle("on", p.enabled);
+  p.reviewTag.hidden = !(p.enabled && p.review);
+  const ex = eluxSets(p.name);
+  p.eluxTag.hidden = !ex.length;
+  p.eluxTag.title = ex.length ? "eLux sets this itself: " + ex.map(eluxLine).join("; ") : "";
   const s = summarize(p);
   p.valueCell.textContent = s.text;
   p.valueCell.title = s.title;
@@ -438,6 +461,7 @@ function applyVersion() {
   for (const p of policies.values()) p.supported = isSupported(p.def);
   $("subtitle").textContent = `${BROWSER} · ${PLATFORMS[state.platform]} ${versionLabel()}`;
   renderTable();
+  if (!$("tplPanel").hidden) renderTemplates();
 }
 
 function visiblePolicies() {
@@ -540,6 +564,7 @@ function saveEditor() {
     if (errs.length) { editorError(errs.join(" · ")); return; }
     p.value = v;
     p.enabled = true;
+    p.review = false;
     p.level = $("edRecommended").checked ? "recommended" : "mandatory";
   }
   closeEditor();
@@ -565,6 +590,35 @@ function buildOutput() {
 }
 
 const oneFile = () => $("fileMode").value === "one";
+
+// ---------- what eLux sets itself ----------
+const onUnicon = () => $("target").value === "unicon";
+
+// eluxSets lists the eLux files that set a policy, when the target is UniconOS.
+function eluxSets(name) {
+  if (!elux || !onUnicon()) return [];
+  return elux.files.filter((f) => name in f.keys).map((f) => ({
+    file: f.file,
+    value: f.keys[name],
+    when: (f.details && f.details[name]) || f.when,
+  }));
+}
+
+const eluxLine = (e) => `${e.file}${e.value === null ? "" : " sets " + JSON.stringify(e.value)}, ${e.when}`;
+
+// eluxClashes finds selected settings that eLux also sets to another value, and
+// which file wins: Edge reads the folder in name order and the last file wins.
+function eluxClashes(rows) {
+  const out = [];
+  for (const p of rows) {
+    if (!p.supported) continue;
+    const es = eluxSets(p.name).filter((e) => e.value === null || JSON.stringify(e.value) !== JSON.stringify(p.value));
+    if (!es.length) continue;
+    const mine = fileName(oneFile() ? "mandatory" : p.level);
+    out.push({ name: p.name, es, mine, wins: es.every((e) => mine > e.file) });
+  }
+  return out;
+}
 
 const defaultFileName = (level) => `edge-${level === "mandatory" ? "policies" : "recommended"}.json`;
 
@@ -605,11 +659,20 @@ function fileName(level) {
 function renderSummary() {
   const { files, warnings } = buildOutput();
   const rows = [...policies.values()].filter((p) => p.enabled).sort((a, b) => a.name.localeCompare(b.name));
+  const clashes = eluxClashes(rows);
+  const clashOf = new Map(clashes.map((c) => [c.name, c]));
   $("summaryRows").replaceChildren(...rows.map((p) => {
     const tr = el("tr", "row");
     const n = el("td", "c-name", p.name);
     n.title = p.def.caption;
     if (!p.supported) n.append(el("span", "tag warn", "not in this version"));
+    if (p.review) n.append(el("span", "tag review", "check value"));
+    const cl = clashOf.get(p.name);
+    if (cl) {
+      const tg = el("span", cl.wins ? "tag warn" : "tag elux", cl.wins ? "overrides eLux" : "eLux wins");
+      tg.title = (cl.wins ? "Your value replaces eLux's: " : "eLux's value is used, yours is ignored: ") + cl.es.map(eluxLine).join("; ");
+      n.append(tg);
+    }
     if (lockHits(p).length) {
       tr.classList.add("locked");
       const lk = el("span", "lock");
@@ -671,13 +734,57 @@ function renderSummary() {
   }
   const locked = rows.filter((p) => p.supported && lockHits(p).length);
   if (locked.length) msgs.push({ level: "warn", text: `${locked.length} selected setting(s) have no effect because another selected setting overrides them: ${locked.map((p) => `${p.name} (by ${lockHits(p).map((h) => h.by).join(", ")})`).join(", ")}. ${BROWSER} ignores them; remove them or change the other setting.` });
+  const toReview = rows.filter((p) => p.review).map((p) => p.name);
+  if (toReview.length) msgs.push({ level: "warn", text: `Example values from a template, check them before you use the file: ${toReview.join(", ")}.` });
+  const lost = clashes.filter((c) => !c.wins);
+  const won = clashes.filter((c) => c.wins);
+  const list = (cs) => cs.map((c) => `${c.name} (${c.es.map(eluxLine).join("; ")})`).join(", ");
+  if (lost.length) msgs.push({ level: "warn",
+    text: `eLux sets these itself. Edge reads the files in the folder in name order and the last one wins, and eLux's files sort after ${[...new Set(lost.map((c) => c.mine))].join(" and ")}, so eLux's value is used and yours is ignored: ${list(lost)}. To use your values, give your file a name that sorts after eLux's files. To keep eLux's, remove them from your file or set them in Scout.`,
+    actions: [
+      { label: `Use my values: rename to ${overrideName(lost[0].mine)}`, fn: () => renameForElux(lost, overrideName) },
+      { label: `Keep eLux's: remove ${lost.length > 1 ? "these" : "it"} from my file`, fn: () => { for (const c of lost) policies.get(c.name).enabled = false; changed(); } },
+    ] });
+  if (won.length) msgs.push({ level: "warn",
+    text: `Your file overrides values that eLux sets itself, because its name sorts after eLux's files: ${list(won)}. Make sure that's what you want, and check the result in edge://policy on a device.`,
+    actions: [{ label: `Let eLux's values win: rename to ${deferName(won[0].mine)}`, fn: () => renameForElux(won, deferName) }] });
   if (warnings.length) msgs.push({ level: "warn", text: `Selected but not available in ${PLATFORMS[state.platform]} ${versionLabel()}, so left out: ${warnings.join(", ")}` });
   msgs.push({ level: "ok", text: one ? `${nm} settings in the file.` : `${nm} mandatory and ${nr} recommended settings.` });
   showMessages(msgs);
 }
 
 function showMessages(list) {
-  $("messages").replaceChildren(...list.map((m) => el("p", "msg " + m.level, m.text)));
+  $("messages").replaceChildren(...list.map((m) => {
+    const p = el("p", "msg " + m.level, m.text);
+    for (const a of m.actions || []) {
+      const b = el("button", "btn-outline btn-small msg-action", a.label);
+      b.type = "button";
+      b.addEventListener("click", a.fn);
+      p.append(b);
+    }
+    return p;
+  }));
+}
+
+// File names for the eLux clash: one that sorts after all of eLux's files, so
+// yours wins, and one that sorts before them, so eLux's win.
+const ELUX_PREFIX = /^(zz|aa)[-_]/i;
+const overrideName = (name) => "zz-" + name.replace(ELUX_PREFIX, "");
+function deferName(name) {
+  const base = name.replace(ELUX_PREFIX, "");
+  const first = elux ? elux.files.map((f) => f.file).sort()[0] : "g";
+  return base < first ? base : "aa-" + base;
+}
+
+// renameForElux renames the file(s) that hold the clashing settings.
+function renameForElux(clashes, rename) {
+  const levels = new Set(clashes.map((c) => (oneFile() ? "mandatory" : policies.get(c.name).level)));
+  for (const level of levels) {
+    const input = level === "mandatory" ? $("filenameManaged") : $("filenameRecommended");
+    input.value = rename(fileName(level));
+  }
+  renderSummary();
+  save();
 }
 
 function goStep(n) {
@@ -720,24 +827,28 @@ function applySelection(data, level) {
   const unknown = [];
   const invalid = [];
   const levelChanged = [];
+  const replaced = [];
   let count = 0;
   for (const [name, value] of Object.entries(data)) {
     const p = policies.get(name);
     if (!p) { unknown.push(name); continue; }
     const err = checkValue(p.def, value);
     if (err) { invalid.push(`${name} (${err})`); continue; }
+    if (p.enabled && JSON.stringify(p.value) !== JSON.stringify(value)) replaced.push(name);
     p.value = value;
     p.enabled = true;
+    p.review = false;
     p.level = level;
     if (level === "recommended" && !p.def.recommendable) { p.level = "mandatory"; levelChanged.push(name); }
     if (level === "mandatory" && !p.def.mandatory) { p.level = "recommended"; levelChanged.push(name); }
     count++;
   }
-  return { count, unknown, invalid, levelChanged };
+  return { count, unknown, invalid, levelChanged, replaced };
 }
 
 function importPolicies(obj, fileNameHint) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("The file is not a JSON object.");
+  if (isTemplateFile(obj)) { applyTemplate(obj, false); return; }
   const data = obj.policies && typeof obj.policies === "object" && !Array.isArray(obj.policies) ? obj.policies : obj;
   const level = /recommend/i.test(fileNameHint || "") ? "recommended" : "mandatory";
   const r = applySelection(data, level);
@@ -758,12 +869,400 @@ function save() {
   if (!ready) return;
   try {
     const sel = {};
-    for (const p of policies.values()) if (p.enabled) sel[p.name] = { v: p.value, l: p.level };
+    for (const p of policies.values()) if (p.enabled) sel[p.name] = p.review ? { v: p.value, l: p.level, r: 1 } : { v: p.value, l: p.level };
     localStorage.setItem(STORE, JSON.stringify({
       platform: state.platform, version: state.version, target: $("target").value, folders, fileMode: $("fileMode").value,
       fileManaged: $("filenameManaged").value, fileRecommended: $("filenameRecommended").value, sel,
     }));
   } catch (_) { /* storage may be unavailable */ }
+}
+
+// ---------- notice bar ----------
+// showNotice puts a dismissable message under the header. actions: [[label, fn], …]
+function showNotice(kind, title, lines = [], actions = []) {
+  showBannerIn($("notice"), kind, (box) => {
+    const t = el("div", "b-text");
+    t.append(el("div", "b-title", title));
+    if (lines.length) {
+      const ul = el("ul");
+      for (const l of lines) ul.append(el("li", null, l));
+      t.append(ul);
+    }
+    const acts = el("div", "b-actions");
+    for (const [label, fn] of actions) {
+      const b = el("button", "btn-outline btn-small", label);
+      b.type = "button";
+      b.addEventListener("click", () => { hideNotice(); fn(); });
+      acts.append(b);
+    }
+    const close = el("button", "icon-btn", "✕");
+    close.type = "button";
+    close.setAttribute("aria-label", "Dismiss");
+    close.addEventListener("click", hideNotice);
+    acts.append(close);
+    box.append(el("span", "b-icon", kind === "warn" ? "⚠" : kind === "ok" ? "✓" : "ⓘ"), t, acts);
+  });
+}
+function hideNotice() { $("notice").hidden = true; }
+
+// ---------- templates ----------
+// Ready-made policy sets from the community repository (see community.go).
+let community = null; // { source, url, repo, reason, templates }
+
+function ownSources() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SOURCES_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch (_) { return []; }
+}
+function setOwnSources(list) {
+  try { localStorage.setItem(SOURCES_KEY, JSON.stringify(list)); } catch (_) { /* storage may be unavailable */ }
+}
+
+async function loadCommunity(refresh) {
+  $("tplSource").textContent = "Loading templates…";
+  try {
+    const q = new URLSearchParams();
+    if (refresh) q.set("refresh", "1");
+    for (const s of ownSources()) q.append("extra", s);
+    const res = await fetch("/api/community-templates" + (q.size ? "?" + q : ""));
+    if (!res.ok) throw new Error(await res.text());
+    community = await res.json();
+  } catch (e) {
+    community = { source: "error", reason: e.message, templates: [], sources: [] };
+  }
+  $("tplRepoLink").href = community.repo || "https://github.com/mathiastornblom/browser-policy-templates";
+  renderTemplates();
+}
+
+// A template without "browsers" fits every browser; this program is for Microsoft Edge ("edge").
+const tplBrowsers = (t) => (Array.isArray(t.browsers) && t.browsers.length ? t.browsers : ["edge"]);
+const tplFits = (t) => tplBrowsers(t).includes("edge");
+const BROWSER_NAMES = { edge: "Microsoft Edge", chromium: "Chromium", chrome: "Google Chrome", firefox: "Firefox" };
+const browserNames = (t) => tplBrowsers(t).map((b) => BROWSER_NAMES[b] || b).join(" or ");
+const tplEntries = (t) => [
+  ...Object.entries(t.policies || {}).map(([n, v]) => [n, v, "mandatory"]),
+  ...Object.entries(t.recommended || {}).map(([n, v]) => [n, v, "recommended"]),
+];
+
+// tplCheck tells which settings of a template can't be used in the current browser, platform and version.
+function tplCheck(t) {
+  const out = { ok: 0, unknown: [], unavailable: [], invalid: [] };
+  for (const [name, v] of tplEntries(t)) {
+    const p = policies.get(name);
+    if (!p) out.unknown.push(name);
+    else if (checkValue(p.def, v)) out.invalid.push(name);
+    else if (!p.supported) out.unavailable.push(name);
+    else out.ok++;
+  }
+  return out;
+}
+
+function renderTemplates() {
+  if (!community) return;
+  const others = (community.sources || []).filter((x) => x.kind !== "community" && x.ok).length;
+  const from = others ? ` from ${others + 1} sources` : "";
+  const src = community.source === "live"
+    ? `${community.templates.length} templates${from || " from the community repository"}`
+    : community.source === "embedded"
+      ? `${community.templates.length} templates${from}, community ones built in` + (community.reason ? ` (could not download the newest: ${community.reason})` : " (offline mode)")
+      : `Could not load templates: ${community.reason}`;
+  renderSources();
+  $("tplSource").textContent = src;
+  $("tplSource").title = community.url || "";
+  const terms = $("tplSearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = community.templates.filter((t) => {
+    const hay = [t.name, t.description, ...(t.tags || []), t.author || "", sourceOf(t).name || "", ...tplEntries(t).map((e) => e[0])].join(" ").toLowerCase();
+    return terms.every((w) => hay.includes(w));
+  });
+  // Templates for the current browser first.
+  list.sort((a, b) => Number(tplFits(b)) - Number(tplFits(a)));
+  $("tplList").replaceChildren(...list.map(templateCard));
+  if (!list.length) $("tplList").append(el("p", "empty", community.templates.length ? "No templates match." : "No templates available."));
+}
+
+const sourceOf = (t) => (community.sources || []).find((x) => x.id === t.source) || { id: t.source || "", name: "", kind: "community" };
+const safeRepo = (u) => (typeof u === "string" && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(u) ? u : "");
+const SOURCE_KIND = { community: "community repository", listed: "listed in the community repository", yours: "added by you" };
+
+function renderSources() {
+  const list = community.sources || [];
+  $("tplSourceList").replaceChildren(...list.map((x) => {
+    const li = el("li");
+    const repo = safeRepo(x.repo);
+    let name;
+    if (repo) { name = el("a", "src-name", x.name); name.href = repo; name.target = "_blank"; name.rel = "noopener"; }
+    else name = el("span", "src-name", x.name);
+    li.append(name, el("span", "muted small", SOURCE_KIND[x.kind] || x.kind));
+    li.append(x.ok ? el("span", "muted small", `${x.count} templates`) : el("span", "msg warn", x.reason || "Not read."));
+    if (x.kind === "yours") {
+      const rm = el("button", "btn-link small", "Remove");
+      rm.type = "button";
+      rm.addEventListener("click", () => {
+        setOwnSources(ownSources().filter((v) => v !== x.name));
+        loadCommunity(false);
+      });
+      li.append(rm);
+    }
+    return li;
+  }));
+}
+
+function addSource() {
+  const v = $("tplSourceInput").value.trim();
+  if (!v) return;
+  const own = ownSources();
+  if (own.includes(v)) { $("tplSourceMsg").textContent = "That source is already in the list."; return; }
+  own.push(v);
+  setOwnSources(own);
+  $("tplSourceInput").value = "";
+  $("tplSourceMsg").textContent = "";
+  loadCommunity(false);
+}
+
+function templateCard(t) {
+  const fits = tplFits(t);
+  const card = el("div", "tpl-card" + (fits ? "" : " off"));
+  const h = el("h3", null, t.name);
+  if (!fits) h.append(el("span", "tag warn", browserNames(t) + " only"));
+  card.append(h, el("p", null, t.description || ""));
+  if (t.tags && t.tags.length) {
+    const tags = el("div", "tpl-tags");
+    for (const g of t.tags) tags.append(el("span", null, g));
+    card.append(tags);
+  }
+  const entries = tplEntries(t);
+  const nm = Object.keys(t.policies || {}).length;
+  const nr = entries.length - nm;
+  const meta = [`${entries.length} settings` + (nr ? ` (${nm} mandatory, ${nr} recommended)` : "")];
+  if (t.author) meta.push(`by ${t.author}`);
+  const src = sourceOf(t);
+  if (src.kind !== "community" && src.name) meta.push(`from ${src.name}${src.kind === "yours" ? " (added by you, not reviewed)" : ""}`);
+  if (t.minVersion) meta.push(`for version ${t.minVersion} and later`);
+  card.append(el("div", "tpl-meta", meta.join(" · ")));
+  if (t.review && t.review.length) card.append(el("p", "msg warn", `Change before use: ${t.review.join(", ")}.`));
+  if (t.notes) card.append(el("p", "muted", t.notes));
+  const byElux = tplEntries(t).map(([n]) => n).filter((n) => eluxSets(n).length);
+  if (byElux.length) card.append(el("p", "msg info", `eLux sets some of these itself: ${byElux.join(", ")}. The summary shows which value is used.`));
+  if (fits) {
+    const c = tplCheck(t);
+    const skip = [];
+    if (c.unavailable.length) skip.push(`not in ${PLATFORMS[state.platform]} ${versionLabel()}: ${c.unavailable.join(", ")}`);
+    if (c.unknown.length) skip.push(`not in the policy templates: ${c.unknown.join(", ")}`);
+    if (c.invalid.length) skip.push(`wrong value type: ${c.invalid.join(", ")}`);
+    if (skip.length) card.append(el("p", "msg warn", "Some settings won't be used: " + skip.join("; ") + "."));
+  } else {
+    card.append(el("p", "muted small", `This template is for ${browserNames(t)}, not for Microsoft Edge.`));
+  }
+
+  const details = el("div");
+  details.hidden = true;
+  const table = el("table");
+  for (const [name, v, level] of entries) {
+    const tr = el("tr");
+    const p = policies.get(name);
+    const n = el("td", null, name);
+    if (p) n.title = p.def.caption;
+    const val = el("td", "v", p && !checkValue(p.def, v) ? summarize({ def: p.def, enabled: true, value: v }).text : JSON.stringify(v));
+    const lv = el("td");
+    lv.append(el("span", level === "recommended" ? "tag rec" : "tag man", level === "recommended" ? "Recommended" : "Mandatory"));
+    if (p && p.enabled && JSON.stringify(p.value) !== JSON.stringify(v)) lv.append(el("span", "tag warn", "replaces your value"));
+    tr.append(n, val, lv);
+    table.append(tr);
+  }
+  details.append(table);
+
+  const buttons = el("div", "tpl-buttons");
+  const add = el("button", "btn-primary btn-small", "Add to selection");
+  add.type = "button";
+  add.disabled = !fits;
+  add.addEventListener("click", () => applyTemplate(t, false));
+  const repl = el("button", "btn-outline btn-small", "Replace selection");
+  repl.type = "button";
+  repl.disabled = !fits;
+  repl.addEventListener("click", () => applyTemplate(t, true));
+  const show = el("button", "btn-link small", "Show settings");
+  show.type = "button";
+  show.addEventListener("click", () => {
+    details.hidden = !details.hidden;
+    show.textContent = details.hidden ? "Show settings" : "Hide settings";
+  });
+  buttons.append(add, repl, show);
+  card.append(buttons, details);
+  return card;
+}
+
+function isTemplateFile(obj) {
+  const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
+  return typeof obj.id === "string" && typeof obj.name === "string" && (isObj(obj.policies) || isObj(obj.recommended));
+}
+
+// applyTemplate adds a template's settings to the selection, or replaces the selection with them.
+function applyTemplate(t, replace) {
+  if (!tplFits(t)) {
+    showNotice("warn", `“${t.name}” is for ${browserNames(t)}, not for Microsoft Edge.`);
+    return;
+  }
+  const selected = [...policies.values()].filter((p) => p.enabled);
+  if (replace && selected.length && !confirm(`Replace your ${selected.length} selected settings with the template “${t.name}”?`)) return;
+  if (replace) for (const p of selected) { p.enabled = false; p.review = false; }
+  const m = applySelection(t.policies || {}, "mandatory");
+  const r = applySelection(t.recommended || {}, "recommended");
+  const review = (t.review || []).filter((n) => policies.get(n) && policies.get(n).enabled);
+  for (const n of review) policies.get(n).review = true;
+  closePanel("tplPanel");
+  $("onlySelected").checked = true;
+  $("search").value = "";
+  state.category = "";
+  goStep(1);
+  changed();
+
+  const count = m.count + r.count;
+  const lines = [];
+  if (review.length) lines.push(`Change these example values before you use the file (marked “check value”): ${review.join(", ")}.`);
+  const replaced = [...m.replaced, ...r.replaced];
+  if (replaced.length) lines.push(`Replaced your values of: ${replaced.join(", ")}.`);
+  const changedLevel = [...m.levelChanged, ...r.levelChanged];
+  if (changedLevel.length) lines.push(`Set to the other level, because the policy doesn't support the template's: ${changedLevel.join(", ")}.`);
+  const unknown = [...m.unknown, ...r.unknown];
+  if (unknown.length) lines.push(`Not in the policy templates, skipped: ${unknown.join(", ")}.`);
+  const invalid = [...m.invalid, ...r.invalid];
+  if (invalid.length) lines.push(`Wrong value type, skipped: ${invalid.join(", ")}.`);
+  const names = new Set(tplEntries(t).map((e) => e[0]));
+  const unsupported = [...policies.values()].filter((p) => names.has(p.name) && p.enabled && !p.supported).map((p) => p.name);
+  if (unsupported.length) lines.push(`Not available in ${PLATFORMS[state.platform]} ${versionLabel()}, so left out of the file: ${unsupported.join(", ")}.`);
+  showNotice(lines.length ? "warn" : "ok", `${replace ? "Replaced your selection with" : "Added"} the template “${t.name}”: ${count} settings.`, lines);
+}
+
+const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+// downloadTemplate saves the current selection in the community template format.
+function downloadTemplate() {
+  const name = $("tplName").value.trim();
+  if (!name) { $("tplSaveMsg").textContent = "Give the template a name."; $("tplName").focus(); return; }
+  const sel = [...policies.values()].filter((p) => p.enabled).sort((a, b) => a.name.localeCompare(b.name));
+  if (!sel.length) { $("tplSaveMsg").textContent = "Select some settings first."; return; }
+  const t = { id: slug(name) || "my-template", name, description: $("tplDesc").value.trim() };
+  const tags = $("tplTags").value.split(",").map((x) => x.trim()).filter(Boolean);
+  if (tags.length) t.tags = tags;
+  t.browsers = ["edge"];
+  if (state.version !== "latest") t.minVersion = Number(state.version);
+  const review = sel.filter((p) => p.review).map((p) => p.name);
+  if (review.length) t.review = review;
+  for (const p of sel) {
+    const key = p.level === "recommended" ? "recommended" : "policies";
+    (t[key] ||= {})[p.name] = p.value;
+  }
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 2) + "\n"], { type: "application/json" }));
+  a.download = `${t.id}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $("tplSaveMsg").textContent = `Downloaded ${t.id}.json with ${sel.length} settings.`;
+}
+
+// ---------- panels ----------
+function openPanel(id) {
+  hideLockTip();
+  $(id).hidden = false;
+  if (id === "tplPanel") { renderTemplates(); $("tplSearch").focus(); }
+  if (id === "helpPanel") $("helpClose").focus();
+}
+function closePanel(id) { $(id).hidden = true; }
+const openPanelId = () => ["tplPanel", "helpPanel"].find((id) => !$(id).hidden);
+
+// ---------- guided tour ----------
+// Each step points at one or more elements; a step without targets is centred.
+const TOUR = [
+  { title: "Welcome", text: "This program builds managed-policy files for Microsoft Edge on Linux. You pick settings with tickboxes, and it writes the JSON file for you. This short tour shows the main parts; it takes about a minute." },
+  { sel: ["#platform", "#version"], title: "Platform and version", text: "Choose what your devices run: Linux, and the Microsoft Edge version or Latest. Only settings that exist in that platform and version are listed and written to the file." },
+  { sel: [".cats"], title: "Categories", text: "Browse settings by category. The number next to a category shows how many settings you picked there." },
+  { sel: ["#search"], title: "Search", text: "Search names, captions, descriptions and categories. Press / to jump here from anywhere, Esc to clear." },
+  { sel: ["#rows tr.row"], title: "A setting", text: "Tick the box to include a setting. › shows what it does and which versions support it. On/off settings get Enable and Disable buttons, and Edit opens a form for the value and the level (mandatory or recommended)." },
+  { sel: ["#templatesBtn"], title: "Templates", text: "Start from a ready-made set, such as a kiosk, a shared PC or a privacy baseline. Templates come from a community repository on GitHub, and you can save your own selection as a template." },
+  { sel: ["#importBtn"], title: "Import", text: "Load a policy file you made before, or drop it anywhere on the page. Your selection is also saved in this browser and comes back next time." },
+  { sel: [".steps"], title: "Summary and download", text: "When you're done, click Next (bottom left) to go to the Summary. There you check the list, pick the target (UniconOS / eLux by default), name the file and download it." },
+  { sel: ["#helpBtn"], title: "Help", text: "Open the help any time with this button or by pressing ?. You can restart this tour from there." },
+];
+let tourAt = -1;
+
+function startTour() {
+  closePanel("helpPanel");
+  closePanel("tplPanel");
+  if (!$("editor").hidden) cancelEditor();
+  goStep(1);
+  tourAt = 0;
+  $("tour").hidden = false;
+  showTourStep();
+}
+
+function endTour() {
+  tourAt = -1;
+  $("tour").hidden = true;
+  try { localStorage.setItem(TOUR_KEY, "1"); } catch (_) { /* storage may be unavailable */ }
+}
+
+function tourRect(step) {
+  if (!step.sel) return null;
+  let r = null;
+  for (const sel of step.sel) {
+    const e = document.querySelector(sel);
+    if (!e || !e.offsetParent) continue;
+    const b = e.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) }
+      : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+  }
+  if (!r) return null;
+  // Keep tall targets (the category list) on screen.
+  r.bottom = Math.min(r.bottom, window.innerHeight - 8);
+  return r;
+}
+
+function showTourStep() {
+  const step = TOUR[tourAt];
+  $("tourStep").textContent = `${tourAt + 1} of ${TOUR.length}`;
+  $("tourTitle").textContent = step.title;
+  $("tourText").textContent = step.text;
+  $("tourBack").disabled = tourAt === 0;
+  $("tourNext").textContent = tourAt === TOUR.length - 1 ? "Done" : "Next";
+  placeTour();
+  $("tourNext").focus();
+}
+
+function placeTour() {
+  if (tourAt < 0) return;
+  const hole = $("tourHole");
+  const card = $("tourCard");
+  const r = tourRect(TOUR[tourAt]);
+  const pad = 6;
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  if (!r) {
+    hole.classList.add("none");
+    card.style.left = `${(vw - cw) / 2}px`;
+    card.style.top = `${Math.max(12, (vh - ch) / 2.5)}px`;
+    return;
+  }
+  hole.classList.remove("none");
+  Object.assign(hole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.right - r.left + 2 * pad}px`, height: `${r.bottom - r.top + 2 * pad}px` });
+  let left, top;
+  if (r.bottom + 14 + ch < vh) { top = r.bottom + 14; left = r.left; }           // below
+  else if (r.top - 14 - ch > 0) { top = r.top - 14 - ch; left = r.left; }       // above
+  else if (r.right + 14 + cw < vw) { left = r.right + 14; top = r.top; }        // right
+  else { left = r.left - 14 - cw; top = r.top; }                                // left
+  card.style.left = `${Math.min(Math.max(12, left), vw - cw - 12)}px`;
+  card.style.top = `${Math.min(Math.max(12, top), vh - ch - 12)}px`;
+}
+
+function tourMove(d) {
+  const n = tourAt + d;
+  if (n < 0) return;
+  if (n >= TOUR.length) { endTour(); return; }
+  tourAt = n;
+  showTourStep();
 }
 
 // ---------- setup ----------
@@ -989,7 +1488,7 @@ async function loadTemplates(refresh) {
 
 function render(data, saved) {
   // Keep the current selection when the templates are reloaded.
-  const keep = saved || Object.fromEntries([...policies.values()].filter((p) => p.enabled).map((p) => [p.name, { v: p.value, l: p.level }]));
+  const keep = saved || Object.fromEntries([...policies.values()].filter((p) => p.enabled).map((p) => [p.name, { v: p.value, l: p.level, r: p.review ? 1 : 0 }]));
   templates = data;
   currentMajor = parseInt(String(data.version).split(".")[0], 10) || 0;
   policies.clear();
@@ -999,6 +1498,7 @@ function render(data, saved) {
     if (!p || checkValue(p.def, s.v)) continue;
     p.enabled = true;
     p.value = s.v;
+    p.review = !!s.r;
     if ((s.l === "recommended" && p.def.recommendable) || (s.l === "mandatory" && p.def.mandatory)) p.level = s.l;
   }
   fillVersions(state.version);
@@ -1026,7 +1526,7 @@ function wire() {
     $("sortIcon").textContent = state.sortAsc ? "↑" : "↓";
     renderTable();
   });
-  $("target").addEventListener("change", () => { fillFolders(); renderSummary(); save(); });
+  $("target").addEventListener("change", () => { fillFolders(); renderSummary(); renderTable(); save(); });
   for (const [id, key] of [["folderManaged", "managed"], ["folderRecommended", "recommended"]]) {
     $(id).addEventListener("input", () => { folders[$("target").value][key] = $(id).value; renderSummary(); });
     $(id).addEventListener("change", save);
@@ -1053,7 +1553,7 @@ function wire() {
   });
   $("clearAll").addEventListener("click", () => {
     if (!confirm("Clear every selected setting?")) return;
-    for (const p of policies.values()) p.enabled = false;
+    for (const p of policies.values()) { p.enabled = false; p.review = false; }
     changed();
   });
   $("importBtn").addEventListener("click", () => $("importFile").click());
@@ -1066,6 +1566,25 @@ function wire() {
     try { render(await loadTemplates(true)); }
     catch (e) { $("schemaInfo").textContent = "Could not load the policy templates: " + e.message; }
   });
+
+  // Templates and help panels
+  $("templatesBtn").addEventListener("click", () => openPanel("tplPanel"));
+  $("helpBtn").addEventListener("click", () => openPanel("helpPanel"));
+  $("tplClose").addEventListener("click", () => closePanel("tplPanel"));
+  $("helpClose").addEventListener("click", () => closePanel("helpPanel"));
+  for (const id of ["tplPanel", "helpPanel"]) $(id).addEventListener("click", (e) => { if (e.target === $(id)) closePanel(id); });
+  $("tplSearch").addEventListener("input", renderTemplates);
+  $("tplRefresh").addEventListener("click", () => loadCommunity(true));
+  $("tplSourceAdd").addEventListener("click", addSource);
+  $("tplSourceInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addSource(); });
+  $("tplDownload").addEventListener("click", downloadTemplate);
+  $("tourBtn").addEventListener("click", startTour);
+
+  // Guided tour
+  $("tourNext").addEventListener("click", () => tourMove(1));
+  $("tourBack").addEventListener("click", () => tourMove(-1));
+  $("tourSkip").addEventListener("click", endTour);
+  window.addEventListener("resize", placeTour);
 
   // Edit panel
   $("edSave").addEventListener("click", saveEditor);
@@ -1084,21 +1603,48 @@ function wire() {
 
   document.addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+    if (tourAt >= 0) {
+      if (e.key === "Escape") endTour();
+      if (e.key === "ArrowRight") tourMove(1);
+      if (e.key === "ArrowLeft") tourMove(-1);
+      return;
+    }
+    const panel = openPanelId();
+    if (panel) {
+      if (e.key === "Escape") closePanel(panel);
+      return;
+    }
     if (!$("editor").hidden) {
       if (e.key === "Escape") cancelEditor();
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveEditor();
       return;
     }
     if (e.key === "/" && !typing) { e.preventDefault(); $("search").focus(); }
+    if (e.key === "?" && !typing) { e.preventDefault(); openPanel("helpPanel"); }
     if (e.key === "Escape" && document.activeElement === $("search")) { $("search").value = ""; renderTable(); }
   });
+}
+
+// welcome starts the tour on the first run, and tells people who used an older
+// version once about templates and the tour.
+function welcome(firstRun) {
+  let seen = true;
+  try { seen = localStorage.getItem(TOUR_KEY) !== null; } catch (_) { /* storage may be unavailable */ }
+  if (seen) return;
+  if (firstRun) { startTour(); return; }
+  try { localStorage.setItem(TOUR_KEY, "1"); } catch (_) { /* storage may be unavailable */ }
+  showNotice("info", "New: ready-made templates, and a short tour of the program.", [], [["Take the tour", startTour], ["Open templates", () => openPanel("tplPanel")]]);
 }
 
 (async function main() {
   wire();
   checkUpdate();
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(STORE) || "null") || {}; } catch (_) { saved = {}; }
+  let firstRun = false;
+  try {
+    firstRun = localStorage.getItem(STORE) === null;
+    saved = JSON.parse(localStorage.getItem(STORE) || "null") || {};
+  } catch (_) { saved = {}; }
   if (saved.platform && PLATFORMS[saved.platform]) { state.platform = saved.platform; $("platform").value = saved.platform; }
   if (saved.version) state.version = saved.version;
   if (saved.target && TARGETS[saved.target]) $("target").value = saved.target;
@@ -1109,9 +1655,13 @@ function wire() {
   if (saved.fileManaged) $("filenameManaged").value = saved.fileManaged;
   if (saved.fileRecommended) $("filenameRecommended").value = saved.fileRecommended;
   try {
+    const communityLoad = loadCommunity(false);
+    try { elux = await (await fetch("/elux.json")).json(); } catch (_) { elux = null; }
     render(await loadTemplates(false), saved.sel || {});
     ready = true;
     save();
+    await communityLoad;
+    welcome(firstRun);
   } catch (e) {
     $("schemaInfo").textContent = "Could not load the policy templates: " + e.message;
   }

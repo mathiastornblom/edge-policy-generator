@@ -1,0 +1,59 @@
+{
+  "about": "Policy files that eLux puts in /setup/microsoft-edge/managed/ itself, from the eLux Microsoft Edge package and its launcher script. unicon_startup_settings.json and unicon_prompt_suppression.json are links to files the launcher writes in /tmp/microsoft-edge/ each time Edge starts. Edge, like Chromium, reads every file in the folder in name order; when two files set the same policy, the file whose name sorts last wins.",
+  "files": [
+    {
+      "file": "unicon_default_settings.json",
+      "when": "always",
+      "keys": {
+        "ExtensionInstallBlocklist": ["*"],
+        "ExtensionManifestV2Availability": 2,
+        "AutoOpenFileTypes": ["ica", "rdp"]
+      },
+      "unlisted": {
+        "GSSAPILibraryName": "/usr/lib/x86_64-linux-gnu/libgssapi.so.3"
+      }
+    },
+    {
+      "file": "unicon_startup_settings.json",
+      "when": "each time an eLux application starts Edge, from the application's settings in Scout",
+      "keys": {
+        "ProxyMode": null,
+        "ProxyServer": null,
+        "ProxyPacUrl": null,
+        "ProxyBypassList": null,
+        "DefaultDownloadDirectory": "/home/elux/Downloads",
+        "DownloadDirectory": "/home/elux/Downloads",
+        "AuthServerAllowlist": null,
+        "PromotionalTabsEnabled": false
+      },
+      "details": {
+        "ProxyMode": "from the application's proxy type in Scout (direct, fixed_servers, pac_script or system), every time",
+        "ProxyServer": "from the application's proxy address, unless the proxy type is a PAC file",
+        "ProxyPacUrl": "from the application's proxy address, when the proxy type is a PAC file",
+        "ProxyBypassList": "from the application's proxy exceptions, every time, empty when not set",
+        "AuthServerAllowlist": "every time: the system proxy host when the proxy type is system and proxy credential passthrough is on, otherwise empty"
+      },
+      "unlisted": {
+        "URLBlacklist": ["file://*"]
+      }
+    },
+    {
+      "file": "unicon_prompt_suppression.json",
+      "when": "each time Edge starts, when SuppressPrompts is on in the device's browser settings",
+      "keys": {
+        "PasswordManagerEnabled": false,
+        "AutofillAddressEnabled": false,
+        "AutofillCreditCardEnabled": false,
+        "AutoLaunchProtocolsFromOrigins": null
+      },
+      "details": {
+        "AutoLaunchProtocolsFromOrigins": "Citrix protocols for the configured StoreFront addresses and BrowserTrustedUris, when there is at least one"
+      }
+    }
+  ],
+  "related": {
+    "ProxySettings": "On eLux, the launcher sets the proxy with the older ProxyMode, ProxyServer, ProxyPacUrl and ProxyBypassList policies. ProxySettings replaces all four, whatever the file names, so with ProxySettings in your file the proxy settings of the application in Scout no longer apply.",
+    "ExtensionInstallAllowlist": "On eLux, ExtensionInstallBlocklist [\"*\"] in unicon_default_settings.json blocks every extension; list the ones you allow here.",
+    "URLBlocklist": "On eLux, the launcher tries to block file:// with URLBlacklist, an old name that is no longer in Microsoft's policy list, so Edge probably ignores it. Check edge://policy on a device."
+  }
+}
